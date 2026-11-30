@@ -1,0 +1,318 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reconocedor de emociones con IA</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background: #eef1ff;
+  text-align: center;
+  padding: 20px;
+  color: #20264a;
+}
+
+.container {
+  max-width: 750px;
+  margin: auto;
+  background: white;
+  padding: 25px;
+  border-radius: 20px;
+  box-shadow: 0 5px 20px #0002;
+}
+
+h1 { color: #5146d8; }
+
+#camera {
+  margin: 20px auto;
+}
+
+button, .upload {
+  background: #5146d8;
+  color: white;
+  border: none;
+  padding: 12px 20px;
+  margin: 5px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: inline-block;
+}
+
+button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.upload input { display: none; }
+
+#photo {
+  display: none;
+  max-width: 100%;
+  max-height: 350px;
+  margin: 15px auto;
+  border-radius: 12px;
+}
+
+.result {
+  text-align: left;
+  margin: 15px 0;
+}
+
+.bar {
+  height: 15px;
+  background: #e5e5f5;
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  width: 0%;
+  background: #5146d8;
+  transition: width .3s;
+}
+
+#status {
+  color: #777;
+  margin: 15px;
+}
+
+#prediction {
+  font-size: 23px;
+  font-weight: bold;
+  color: #5146d8;
+  margin: 20px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>😊 Reconocedor de emociones</h1>
+<p>Inteligencia Artificial con Teachable Machine</p>
+
+<p id="status">Cargando modelo...</p>
+
+<div id="camera"></div>
+
+<img id="photo" alt="Imagen seleccionada">
+
+<div>
+<button id="start" disabled>Iniciar cámara</button>
+<button id="stop" disabled>Detener cámara</button>
+
+<label class="upload">
+Subir fotografía
+<input type="file" id="file" accept="image/*">
+</label>
+</div>
+
+<div id="prediction">
+Esperando reconocimiento...
+</div>
+
+<h3>Resultados de las emociones</h3>
+<div id="results"></div>
+
+</div>
+
+<script>
+
+// MODELO DE TEACHABLE MACHINE
+const URL =
+"https://teachablemachine.withgoogle.com/models/tLTLOET3T/";
+
+let model;
+let webcam;
+let running = false;
+let animationId;
+
+// CARGAR MODELO
+async function loadModel() {
+  try {
+    model = await tmImage.load(
+      URL + "model.json",
+      URL + "metadata.json"
+    );
+
+    document.getElementById("status").textContent =
+      "Modelo cargado correctamente";
+
+    createResults();
+
+    document.getElementById("start").disabled = false;
+
+  } catch(error) {
+    console.error(error);
+    document.getElementById("status").textContent =
+      "Error al cargar el modelo";
+  }
+}
+
+// CREAR RESULTADOS
+function createResults() {
+  const labels = model.getClassLabels();
+  const container = document.getElementById("results");
+
+  container.innerHTML = "";
+
+  labels.forEach((label, index) => {
+    const div = document.createElement("div");
+
+    div.className = "result";
+    div.innerHTML = `
+      <p>${label}: <strong id="value${index}">0%</strong></p>
+      <div class="bar">
+        <div class="fill" id="bar${index}"></div>
+      </div>
+    `;
+
+    container.appendChild(div);
+  });
+}
+
+// MOSTRAR PREDICCIONES
+async function predict(image) {
+  const predictions = await model.predict(image);
+
+  let best = predictions[0];
+
+  predictions.forEach((p, i) => {
+    const percent = (p.probability * 100).toFixed(1);
+
+    document.getElementById("value" + i)
+      .textContent = percent + "%";
+
+    document.getElementById("bar" + i)
+      .style.width = percent + "%";
+
+    if (p.probability > best.probability) {
+      best = p;
+    }
+  });
+
+  document.getElementById("prediction").textContent =
+    "Emoción detectada: " + best.className;
+}
+
+// INICIAR CÁMARA
+async function startCamera() {
+  if (running) return;
+
+  try {
+    webcam = new tmImage.Webcam(400, 400, true);
+
+    await webcam.setup();
+    await webcam.play();
+
+    document.getElementById("camera").innerHTML = "";
+    document.getElementById("camera").appendChild(webcam.canvas);
+
+    document.getElementById("photo").style.display = "none";
+
+    running = true;
+
+    document.getElementById("start").disabled = true;
+    document.getElementById("stop").disabled = false;
+
+    document.getElementById("status").textContent =
+      "Cámara activa: analizando...";
+
+    loop();
+
+  } catch(error) {
+    console.error(error);
+    document.getElementById("status").textContent =
+      "No se pudo acceder a la cámara. Revisa los permisos.";
+  }
+}
+
+// BUCLE DE RECONOCIMIENTO
+async function loop() {
+  if (!running) return;
+
+  webcam.update();
+
+  try {
+    await predict(webcam.canvas);
+  } catch(error) {
+    console.error(error);
+  }
+
+  if (running) {
+    animationId = requestAnimationFrame(loop);
+  }
+}
+
+// DETENER CÁMARA
+function stopCamera() {
+  running = false;
+
+  cancelAnimationFrame(animationId);
+
+  if (webcam) {
+    webcam.stop();
+    webcam = null;
+  }
+
+  document.getElementById("camera").innerHTML = "";
+  document.getElementById("start").disabled = false;
+  document.getElementById("stop").disabled = true;
+
+  document.getElementById("status").textContent =
+    "Cámara detenida";
+}
+
+// SUBIR FOTOGRAFÍA
+document.getElementById("file").addEventListener("change",
+async function(event) {
+
+  const file = event.target.files[0];
+
+  if (!file || !model) return;
+
+  stopCamera();
+
+  const photo = document.getElementById("photo");
+  const imageURL = URL.createObjectURL(file);
+
+  photo.onload = async function() {
+    photo.style.display = "block";
+
+    try {
+      await predict(photo);
+
+      document.getElementById("status").textContent =
+        "Fotografía analizada correctamente";
+
+    } catch(error) {
+      console.error(error);
+    }
+
+    URL.revokeObjectURL(imageURL);
+  };
+
+  photo.src = imageURL;
+  event.target.value = "";
+});
+
+// BOTONES
+document.getElementById("start").onclick = startCamera;
+document.getElementById("stop").onclick = stopCamera;
+
+// CARGAR
+loadModel();
+
+</script>
+
+</body>
+</html>
+
